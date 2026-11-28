@@ -2,31 +2,29 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { ColorName } from "./products";
+import { lineId, MAX_QTY, resolveLine, type OrderItem, type OrderLine } from "./order";
 
-export type CartItem = {
-  /** Unique per product+colour combination. */
-  id: string;
-  slug: string;
-  name: string;
-  color: ColorName;
-  price: number;
-  qty: number;
-};
+export type CartItem = OrderItem & { id: string };
+
+type Added = { id: string; at: number };
 
 type CartState = {
   items: CartItem[];
   isOpen: boolean;
   /** Set true once the persisted store has rehydrated on the client. */
   hydrated: boolean;
+  /** The line most recently added, for the "Added to bag" confirmation. */
+  lastAdded: Added | null;
   open: () => void;
   close: () => void;
-  add: (item: Omit<CartItem, "id" | "qty">) => void;
+  add: (item: Omit<OrderItem, "qty">) => void;
   remove: (id: string) => void;
   setQty: (id: string, qty: number) => void;
   clear: () => void;
   setHydrated: () => void;
 };
+
+const clampQty = (n: number) => Math.max(0, Math.min(MAX_QTY, Math.floor(n)));
 
 export const useCart = create<CartState>()(
   persist(
@@ -34,35 +32,57 @@ export const useCart = create<CartState>()(
       items: [],
       isOpen: false,
       hydrated: false,
+      lastAdded: null,
       setHydrated: () => set({ hydrated: true }),
       open: () => set({ isOpen: true }),
-      close: () => set({ isOpen: false }),
+      close: () => set({ isOpen: false, lastAdded: null }),
       add: (item) =>
         set((state) => {
-          const id = `${item.slug}--${item.color}`;
+          const id = lineId(item);
           const existing = state.items.find((i) => i.id === id);
           const items = existing
             ? state.items.map((i) =>
-                i.id === id ? { ...i, qty: i.qty + 1 } : i
+                i.id === id ? { ...i, qty: clampQty(i.qty + 1) } : i
               )
             : [...state.items, { ...item, id, qty: 1 }];
-          return { items, isOpen: true };
+          return { items, isOpen: true, lastAdded: { id, at: Date.now() } };
         }),
       remove: (id) =>
         set((state) => ({ items: state.items.filter((i) => i.id !== id) })),
       setQty: (id, qty) =>
-        set((state) => ({
-          items:
-            qty <= 0
-              ? state.items.filter((i) => i.id !== id)
-              : state.items.map((i) => (i.id === id ? { ...i, qty } : i)),
-        })),
-      clear: () => set({ items: [] }),
+        set((state) => {
+          const next = clampQty(qty);
+          return {
+            items:
+              next <= 0
+                ? state.items.filter((i) => i.id !== id)
+                : state.items.map((i) => (i.id === id ? { ...i, qty: next } : i)),
+          };
+        }),
+      clear: () => set({ items: [], lastAdded: null }),
     }),
     {
       name: "nocta-cart",
-      // Only persist the line items — not the drawer open state.
+      version: 1,
+      // Only persist the line items, not the drawer state.
       partialize: (state) => ({ items: state.items }),
+      // v0 stored name/price and no lens: keep the frame, default to clear
+      // lenses, and drop anything the catalogue no longer sells.
+      migrate: (persisted) => {
+        const old = (persisted as { items?: Partial<CartItem>[] })?.items ?? [];
+        const items: CartItem[] = [];
+        for (const o of old) {
+          if (!o?.slug || !o.color) continue;
+          const item = {
+            slug: o.slug,
+            color: o.color,
+            lens: o.lens ?? "clear",
+            qty: clampQty(o.qty ?? 1) || 1,
+          } as OrderItem;
+          if (resolveLine(item)) items.push({ ...item, id: lineId(item) });
+        }
+        return { items };
+      },
       // Flip `hydrated` once the persisted items are read back on the client.
       // Components gate rendering on this to avoid an SSR/localStorage flash.
       onRehydrateStorage: () => (state) => {
@@ -72,8 +92,10 @@ export const useCart = create<CartState>()(
   )
 );
 
-/** Derived selectors. */
+/** Items priced from the catalogue; anything it no longer sells is skipped. */
+export function priceLines(items: CartItem[]): OrderLine[] {
+  return items.map(resolveLine).filter((l): l is OrderLine => l !== null);
+}
+
 export const selectCount = (s: CartState) =>
   s.items.reduce((n, i) => n + i.qty, 0);
-export const selectTotal = (s: CartState) =>
-  s.items.reduce((sum, i) => sum + i.price * i.qty, 0);
