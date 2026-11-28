@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { PRODUCTS } from "@/lib/products";
+import { AnimatePresence, m } from "framer-motion";
+import type { Product } from "@/lib/products";
 import { useLenis } from "./SmoothScroll";
 
 /**
@@ -10,13 +10,13 @@ import { useLenis } from "./SmoothScroll";
  * collection is on screen. Highlights the frame currently in view and lets the
  * visitor jump straight to any frame instead of scrolling the whole reel.
  */
-export default function CollectionNav() {
+export default function CollectionNav({ products }: { products: Product[] }) {
   const { scrollTo } = useLenis();
   const [active, setActive] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    const moments = PRODUCTS.map((p) =>
+    const moments = products.map((p) =>
       document.getElementById(p.slug)
     ).filter(Boolean) as HTMLElement[];
     if (!moments.length) return;
@@ -32,16 +32,19 @@ export default function CollectionNav() {
     );
     moments.forEach((m) => io.observe(m));
 
-    // Show the index only while any moment is on screen.
-    const first = moments[0];
+    // Show the index once the first frame drawing reaches mid-screen (not
+    // while the collection intro above it is being read), until the last
+    // moment scrolls away.
+    const firstFrame =
+      moments[0].querySelector<HTMLElement>("[data-frames]") ?? moments[0];
     const last = moments[moments.length - 1];
     const visIo = new IntersectionObserver(
       () => {
-        const r1 = first.getBoundingClientRect();
+        const r1 = firstFrame.getBoundingClientRect();
         const r2 = last.getBoundingClientRect();
-        setVisible(r1.top < window.innerHeight * 0.6 && r2.bottom > window.innerHeight * 0.4);
+        setVisible(r1.top < window.innerHeight * 0.5 && r2.bottom > window.innerHeight * 0.4);
       },
-      { threshold: [0, 0.1, 1] }
+      { threshold: Array.from({ length: 21 }, (_, i) => i / 20) }
     );
     moments.forEach((m) => visIo.observe(m));
 
@@ -49,12 +52,12 @@ export default function CollectionNav() {
       io.disconnect();
       visIo.disconnect();
     };
-  }, []);
+  }, [products]);
 
   return (
     <AnimatePresence>
       {visible && (
-        <motion.nav
+        <m.nav
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 20 }}
@@ -63,15 +66,19 @@ export default function CollectionNav() {
           aria-label="Collection index"
         >
           <ul className="flex flex-col gap-5">
-            {PRODUCTS.map((p, i) => {
+            {products.map((p, i) => {
               const isActive = active === p.slug;
               return (
                 <li key={p.slug}>
                   <button
+                    type="button"
+                    aria-label={`${p.name}, frame ${i + 1} of ${products.length}`}
+                    aria-current={isActive ? "true" : undefined}
                     onClick={() => scrollTo(`#${p.slug}`, { offset: 0 })}
-                    className="group flex items-center justify-end gap-3"
+                    className="group flex min-h-8 items-center justify-end gap-3"
                   >
                     <span
+                      aria-hidden
                       className={`whitespace-nowrap text-[11px] uppercase tracking-editorial transition-all duration-500 ${
                         isActive
                           ? "text-offwhite opacity-100"
@@ -97,7 +104,7 @@ export default function CollectionNav() {
               );
             })}
           </ul>
-        </motion.nav>
+        </m.nav>
       )}
     </AnimatePresence>
   );
