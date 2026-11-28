@@ -1,16 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
-import SmoothScroll from "@/components/SmoothScroll";
+import Providers from "@/components/Providers";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import CartDrawer from "@/components/CartDrawer";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, siteUrl } from "@/lib/site";
+import { checkoutEnabled } from "@/lib/stripe";
 
 const fraunces = Fraunces({
   variable: "--font-fraunces",
   subsets: ["latin"],
   display: "swap",
-  axes: ["opsz", "SOFT", "WONK"],
+  // Optical sizing only: the SOFT and WONK axes went unused and doubled the file.
+  axes: ["opsz"],
 });
 
 const inter = Inter({
@@ -19,16 +22,34 @@ const inter = Inter({
   display: "swap",
 });
 
+const TITLE = `${SITE_NAME} · ${SITE_TAGLINE}`;
+
 export const metadata: Metadata = {
-  title: "Nocta — Frames for the after hours",
-  description:
-    "Nocta is a luxury eyewear house. Sculptural frames presented like gallery objects — turn each one over in the light.",
-  metadataBase: new URL("https://nocta.house"),
-  openGraph: {
-    title: "Nocta — Frames for the after hours",
-    description: "A luxury eyewear house. Frames presented like gallery objects.",
-    type: "website",
+  metadataBase: siteUrl(),
+  title: {
+    default: TITLE,
+    template: `%s · ${SITE_NAME}`,
   },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    title: TITLE,
+    description: SITE_DESCRIPTION,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TITLE,
+    description: SITE_DESCRIPTION,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0E0E0E",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -39,17 +60,18 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
       <body className="antialiased">
-        <SmoothScroll>
+        <a href="#main" className="skip-link">
+          Skip to content
+        </a>
+        <Providers>
           <Navbar />
-          <main>{children}</main>
+          <main id="main" tabIndex={-1}>
+            {children}
+          </main>
           <Footer />
-          <CartDrawer />
-        </SmoothScroll>
-        {/* Cinematic overlays — above content, below nav/cart, non-interactive */}
-        <div
-          aria-hidden
-          className="cinematic-vignette pointer-events-none fixed inset-0 z-30"
-        />
+          <CartDrawer checkoutEnabled={checkoutEnabled()} />
+        </Providers>
+        {/* Film grain: above content, below nav and bag, non-interactive */}
         <div aria-hidden className="grain pointer-events-none fixed inset-0 z-30" />
       </body>
     </html>
